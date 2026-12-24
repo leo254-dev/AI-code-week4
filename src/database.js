@@ -118,6 +118,9 @@ function seedAdminUser() {
 
   const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(adminEmail);
   if (!existing) {
+    if (process.env.NODE_ENV === 'production' && !process.env.ADMIN_PASSWORD) {
+      throw new Error('NODE_ENV=production requires ADMIN_PASSWORD to seed the admin user');
+    }
     const saltRounds = process.env.NODE_ENV === 'test' ? 1 : 10;
     const hash = bcrypt.hashSync(adminPassword, saltRounds);
     db.prepare(

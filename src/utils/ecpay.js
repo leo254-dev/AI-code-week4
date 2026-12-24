@@ -7,7 +7,15 @@ const ECPAY_CONFIG = {
   isStaging: (process.env.ECPAY_ENV || 'staging') !== 'production',
 };
 
-ECPAY_CONFIG.baseUrl = ECPAY_CONFIG.isStaging
+// The built-in values are public staging credentials; never sign real payments with them
+if (!ECPAY_CONFIG.isStaging) {
+  const missing = ['ECPAY_MERCHANT_ID', 'ECPAY_HASH_KEY', 'ECPAY_HASH_IV'].filter(name => !process.env[name]);
+  if (missing.length > 0) {
+    throw new Error(`ECPAY_ENV=production requires env vars: ${missing.join(', ')}`);
+  }
+}
+
+ECPAY_CONFIG.baseUrl =ECPAY_CONFIG.isStaging
   ? 'https://payment-stage.ecpay.com.tw'
   : 'https://payment.ecpay.com.tw';
 

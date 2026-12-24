@@ -293,9 +293,9 @@ router.patch('/:itemId', dualAuth, (req, res) => {
   const { itemId } = req.params;
   const { quantity } = req.body;
 
-  const qty = Number(quantity);
-  if (Number.isNaN(qty)) {
-    return res.status(400).json({ data: null, error: 'VALIDATION_ERROR', message: 'quantity 必須為數字' });
+  const qty = parsePositiveInteger(quantity);
+  if (qty === null) {
+    return res.status(400).json({ data: null, error: 'VALIDATION_ERROR', message: 'quantity 必須為正整數' });
   }
 
   const owner = getOwnerCondition(req);
@@ -308,6 +308,9 @@ router.patch('/:itemId', dualAuth, (req, res) => {
   }
 
   const product = db.prepare('SELECT stock FROM products WHERE id = ?').get(item.product_id);
+  if (!product) {
+    return res.status(404).json({ data: null, error: 'NOT_FOUND', message: '商品不存在' });
+  }
   if (qty > product.stock) {
     return res.status(400).json({ data: null, error: 'STOCK_INSUFFICIENT', message: '庫存不足' });
   }

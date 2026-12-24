@@ -110,6 +110,30 @@ describe('Cart API', () => {
     }
   });
 
+  it('should reject invalid quantity when updating a cart item', async () => {
+    const patchSession = 'patch-invalid-' + Date.now();
+    const addRes = await request(app)
+      .post('/api/cart')
+      .set('X-Session-Id', patchSession)
+      .send({ productId, quantity: 1 });
+    const itemId = addRes.body.data.id;
+
+    for (const quantity of [0, -1, 1.5, '', null, true, '2abc']) {
+      const res = await request(app)
+        .patch(`/api/cart/${itemId}`)
+        .set('X-Session-Id', patchSession)
+        .send({ quantity });
+
+      expect(res.status).toBe(400);
+      expect(res.body).toHaveProperty('data', null);
+      expect(res.body).toHaveProperty('error', 'VALIDATION_ERROR');
+    }
+
+    // The stored quantity is untouched
+    const cartRes = await request(app).get('/api/cart').set('X-Session-Id', patchSession);
+    expect(cartRes.body.data.items[0].quantity).toBe(1);
+  });
+
   it('should merge the guest cart into the member cart on login', async () => {
     const guestSessionId = 'merge-login-' + Date.now();
     const email = `merge-${Date.now()}@example.com`;

@@ -273,6 +273,38 @@ describe('Order checkout integration flow', () => {
     expect(cartItem.quantity).toBe(3);
   });
 
+  it('rolls back and never lets stock go negative when stock changes after the check', async () => {
+    const { createOrderFromCart, StockInsufficientError } = require('../../src/services/orderService');
+    const member = await registerMember('stale-stock@example.com');
+    await addProductToCart(member.token, primaryProduct.id, 3);
+    const staleItems = [{
+      id: 'stale-cart-item',
+      product_id: primaryProduct.id,
+      product_name: primaryProduct.name,
+      product_price: primaryProduct.price,
+      quantity: 3
+    }];
+
+    // Another buyer takes the stock after the route-level check passed
+    db.prepare('UPDATE products SET stock = 1 WHERE id = ?').run(primaryProduct.id);
+
+    expect(() => createOrderFromCart({
+      userId: member.user.id,
+      recipient: { name: '測試', email: 'stale@example.com', address: '台北市' },
+      delivery: { method: 'home_delivery', isRemoteArea: false, isExpress: false },
+      cartItems: staleItems,
+      subtotal: primaryProduct.price * 3,
+      shipping: { shippingFee: 0, totalAmount: primaryProduct.price * 3 }
+    })).toThrow(StockInsufficientError);
+
+    expect(db.prepare('SELECT COUNT(*) AS count FROM orders').get().count).toBe(0);
+    expect(db.prepare('SELECT COUNT(*) AS count FROM order_items').get().count).toBe(0);
+    expect(db.prepare('SELECT stock FROM products WHERE id = ?').get(primaryProduct.id).stock).toBe(1);
+    expect(db.prepare(
+      'SELECT COUNT(*) AS count FROM cart_items WHERE user_id = ?'
+    ).get(member.user.id).count).toBe(1);
+  });
+
   it('rolls back the entire transaction when an order item insert fails midway', async () => {
     const secondProduct = createProduct({
       name: '回滾測試花束',
@@ -426,6 +458,8 @@ describe('Order checkout integration flow', () => {
     const forgedResponses = [
       // Tampered signature
       `MerchantID=${ECPAY_CONFIG.merchantId}&MerchantTradeNo=${merchantTradeNo}&TradeAmt=${order.total_amount}&TradeStatus=1&CheckMacValue=${'0'.repeat(64)}`,
+      // Paid response with no signature at all
+      `MerchantID=${ECPAY_CONFIG.merchantId}&MerchantTradeNo=${merchantTradeNo}&TradeAmt=${order.total_amount}&TradeStatus=1`,
       // Valid signature but a different amount
       signedTradeInfo({
         MerchantID: ECPAY_CONFIG.merchantId,

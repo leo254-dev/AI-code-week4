@@ -1,6 +1,14 @@
 const { v4: uuidv4 } = require('uuid');
 const db = require('../database');
 
+class StockInsufficientError extends Error {
+  constructor(productName) {
+    super(`Insufficient stock: ${productName}`);
+    this.name = 'StockInsufficientError';
+    this.productName = productName;
+  }
+}
+
 function generateOrderNo() {
   // Use Taipei date so the order number matches ECPay MerchantTradeDate
   const dateStr = new Date()
@@ -80,7 +88,8 @@ function createOrderFromCart({ userId, recipient, delivery, cartItems, subtotal,
     `INSERT INTO order_items (id, order_id, product_id, product_name, product_price, quantity)
      VALUES (?, ?, ?, ?, ?, ?)`
   );
-  const updateStock = db.prepare('UPDATE products SET stock = stock - ? WHERE id = ?');
+  // The stock >= ? guard keeps stock from going negative even if the earlier check is stale
+  const updateStock = db.prepare('UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?');
   const clearCart = db.prepare('DELETE FROM cart_items WHERE user_id = ?');
 
   db.transaction(() => {
@@ -102,7 +111,11 @@ function createOrderFromCart({ userId, recipient, delivery, cartItems, subtotal,
 
     for (const item of cartItems) {
       insertItem.run(uuidv4(), orderId, item.product_id, item.product_name, item.product_price, item.quantity);
-      updateStock.run(item.quantity, item.product_id);
+      const stockResult = updateStock.run(item.quantity, item.product_id, item.quantity);
+      if (stockResult.changes !== 1) {
+        // Throwing inside db.transaction() rolls back the whole order
+        throw new StockInsufficientError(item.product_name);
+      }
     }
 
     clearCart.run(userId);
@@ -121,5 +134,6 @@ module.exports = {
   getOrderItemSummaries,
   getCheckoutItems,
   findInsufficientItems,
-  createOrderFromCart
+  createOrderFromCart,
+  StockInsufficientError
 };

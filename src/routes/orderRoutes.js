@@ -12,7 +12,8 @@ const {
   getOrderItemSummaries,
   getCheckoutItems,
   findInsufficientItems,
-  createOrderFromCart
+  createOrderFromCart,
+  StockInsufficientError
 } = require('../services/orderService');
 const { isTradePaid, markOrderPaid } = require('../services/paymentService');
 const { isNonEmptyString } = require('../utils/validators');
@@ -185,14 +186,26 @@ router.post('/', (req, res) => {
     isExpress
   });
 
-  const orderId = createOrderFromCart({
-    userId,
-    recipient: { name: recipientName, email: recipientEmail, address: recipientAddress },
-    delivery: { method: shippingMethod, isRemoteArea, isExpress },
-    cartItems,
-    subtotal,
-    shipping
-  });
+  let orderId;
+  try {
+    orderId = createOrderFromCart({
+      userId,
+      recipient: { name: recipientName, email: recipientEmail, address: recipientAddress },
+      delivery: { method: shippingMethod, isRemoteArea, isExpress },
+      cartItems,
+      subtotal,
+      shipping
+    });
+  } catch (err) {
+    if (err instanceof StockInsufficientError) {
+      return res.status(400).json({
+        data: null,
+        error: 'STOCK_INSUFFICIENT',
+        message: `以下商品庫存不足：${err.productName}`
+      });
+    }
+    throw err;
+  }
 
   const order = findOrderById(orderId);
   const orderItems = getOrderItemSummaries(orderId);
@@ -348,7 +361,8 @@ router.get('/', (req, res) => {
  *         description: 訂單不存在
  */
 router.get('/:id', (req, res) => {
-  const order = findOrderById(req.params.id);
+  // Scope by user_id so other members' orders look like they do not exist
+  const order = findOrderForUser(req.params.id, req.user.userId);
 
   if (!order) {
     return res.status(404).json({ data: null, error: 'NOT_FOUND', message: '訂單不存在' });
@@ -457,7 +471,14 @@ router.patch('/:id/pay', testEnvOnly, (req, res) => {
   }
 
   const newStatus = actionMap[action];
-  db.prepare("UPDATE orders SET status = ? WHERE id = ? AND status = 'pending'").run(newStatus, order.id);
+  const result = db.prepare("UPDATE orders SET status = ? WHERE id = ? AND status = 'pending'").run(newStatus, order.id);
+  if (result.changes === 0) {
+    return res.status(400).json({
+      data: null,
+      error: 'INVALID_STATUS',
+      message: '訂單狀態不是 pending，無法付款'
+    });
+  }
 
   const updated = findOrderById(order.id);
   const items = getOrderItems(order.id);
@@ -518,13 +539,14 @@ router.post('/:id/check-payment', async (req, res) => {
     const result = await queryTradeInfo(order.merchant_trade_no);
 
     if (isTradePaid(order, result)) {
-      markOrderPaid(order.id);
+      // false means a concurrent request already moved the order out of pending
+      const changed = markOrderPaid(order.id);
       const updated = findOrderById(order.id);
       const items = getOrderItemSummaries(order.id);
       return res.json({
         data: { ...serializeOrder(updated), items },
         error: null,
-        message: '付款成功'
+        message: changed || updated.status === 'paid' ? '付款成功' : '此訂單付款失敗'
       });
     }
 

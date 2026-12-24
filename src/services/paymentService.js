@@ -12,8 +12,9 @@ function isTradePaid(order, tradeInfo, config = ECPAY_CONFIG) {
     return false;
   }
 
-  if (tradeInfo.CheckMacValue && !verifyCheckMacValue(tradeInfo, config.hashKey, config.hashIV)) {
-    throw new Error('QueryTradeInfo CheckMacValue mismatch');
+  // A paid result must be signed; a missing CheckMacValue is as untrustworthy as a wrong one
+  if (!tradeInfo.CheckMacValue || !verifyCheckMacValue(tradeInfo, config.hashKey, config.hashIV)) {
+    throw new Error('QueryTradeInfo CheckMacValue missing or mismatch');
   }
 
   if (tradeInfo.MerchantTradeNo !== order.merchant_trade_no) {
