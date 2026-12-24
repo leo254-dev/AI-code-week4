@@ -4,7 +4,12 @@
 
 ## [Unreleased]
 
+### Added
+- 結帳優惠碼（Issue #1）：新增 `src/utils/coupon.js`（FLOWER100、SPRING10、已失效的 SUMMER50）；`POST /api/orders` 接受選填 `couponCode`，訂單新增 `coupon_code`、`discount` 欄位，並於訂單建立、詳情與列表回傳；無效優惠碼回 400 `INVALID_COUPON`
+- `tests/coupon.test.js`：Coupon 模組 Unit Test
+
 ### Changed
+- 免運門檻改為「滿」1,500 元含 1,500（`>=`），並以折扣後的商品小計判斷；移除先前被跳過的邊界測試的 `skip`
 - 抽出 `src/services/orderService.js`（訂單查詢、序列化與建單 transaction）與 `src/services/paymentService.js`（QueryTradeInfo 結果判斷與付款狀態更新）
 - 新增 `src/utils/validators.js` 統一路由輸入驗證；Shipping 模組改以規則表描述，單元測試改為 table-driven
 - `postman_collection.json` 不進版控（列入 `.gitignore`），需要時以 `npm run postman` 產生；路由變更後只需以 `npm run openapi` 同步 `openapi.json`。`docs/TESTING.md` 補上產生與匯入步驟
