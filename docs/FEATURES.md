@@ -8,13 +8,14 @@
 | 商品瀏覽 | ✅ 完成 | 公開商品列表與詳情 |
 | 購物車管理 | ✅ 完成 | 雙模式認證（JWT / Session ID），登入時合併訪客購物車 |
 | 配送費用 | ✅ 完成 | 宅配/超商、滿額免基本運費、偏遠/急件附加費 |
+| 結帳優惠碼 | ✅ 完成 | FLOWER100、SPRING10；SUMMER50 已失效；折抵商品小計，免運以折扣後小計判斷 |
 | 訂單管理 | ✅ 完成 | 建立、查詢、模擬付款（僅測試環境） |
 | 綠界金流串接 | ✅ 完成 | ECPay AIO 付款、QueryTradeInfo 查詢驗證 |
 | 後台商品管理 | ✅ 完成 | 商品 CRUD |
 | 後台訂單管理 | ✅ 完成 | 訂單查詢與狀態篩選 |
 | 前台頁面 | ✅ 完成 | EJS + Tailwind CSS |
 | 後台頁面 | ✅ 完成 | EJS + Tailwind CSS |
-| 測試 | ✅ 完成 | 55 項 Unit/API + 10 項 Integration + 1 項綠界真實付款 E2E |
+| 測試 | ✅ 完成 | 86 項 Unit/API + 11 項 Integration + 1 項綠界真實付款 E2E |
 | API 文件 | ✅ 完成 | Swagger/OpenAPI 生成與 Postman Collection 自動轉換 |
 
 ---
@@ -229,11 +230,33 @@
 |------|------|
 | 宅配 | 基本運費 120 元 |
 | 超商取貨 | 基本運費 60 元 |
-| 商品小計滿 1,500 元 | 基本運費 0 元 |
+| 商品小計滿 1,500 元（含 1,500；有優惠碼時以折扣後小計判斷） | 基本運費 0 元 |
 | 偏遠地區 | 加收 200 元 |
 | 當日急件 | 加收 250 元 |
 
 `calculateShipping({ subtotal, method, isRemoteArea, isExpress })` 回傳 `baseFee`、`remoteAreaSurcharge`、`expressSurcharge`、`shippingFee` 及 `totalAmount` 等明細。滿額優惠僅將 `baseFee` 歸零，不影響附加費。
+
+---
+
+## 結帳優惠碼
+
+### Coupon 工具模組（src/utils/coupon.js）
+
+**設計原則**：與 Shipping 模組相同，為不依賴 Express、SQLite 的純計算邏輯。三組優惠碼直接定義在模組內，後台管理、使用次數上限不在範圍內。
+
+| 優惠碼 | 折扣內容 | 使用條件 |
+|--------|----------|----------|
+| `FLOWER100` | 折抵 100 元 | 商品小計滿 800 元 |
+| `SPRING10` | 商品小計打 9 折（四捨五入至整數），最多折抵 300 元 | 無門檻 |
+| `SUMMER50` | 折抵 50 元 | 已失效，不可使用 |
+
+**規則**：
+- 每張訂單最多 1 組優惠碼；不分大小寫、忽略前後空白，訂單以大寫記錄
+- 優惠只折抵商品小計，不折抵運費；折扣不會使小計低於 0
+- 免運門檻（1,500 元）以「折扣後」的商品小計判斷
+- 訂單總額 = 商品小計 - 折扣 + 運費
+
+`applyCoupon(code, subtotal)` 回傳 `{ couponCode, discount, discountedSubtotal }`；優惠碼無效、已失效、未達門檻或不是字串時拋出 `CouponError`。
 
 ---
 
@@ -255,6 +278,7 @@
 | shippingMethod | string | 是 | `home_delivery` 或 `convenience_store` |
 | isRemoteArea | boolean | 是 | 是否為偏遠地區 |
 | isExpress | boolean | 是 | 是否為當日急件 |
+| couponCode | string | 否 | 優惠碼；未傳、`null` 或空字串視為不使用 |
 
 **業務邏輯**：
 1. 驗證收件人欄位、Email 格式及配送條件
@@ -262,10 +286,11 @@
 3. 購物車為空 → 400 CART_EMPTY
 4. 逐品項檢查庫存，不足者收集名稱 → 400「以下商品庫存不足：名稱1, 名稱2」
 5. 依資料庫價格計算 `subtotal = Σ(price × quantity)`
-6. 調用 Shipping 模組計算 `shippingFee`，並得 `totalAmount = subtotal + shippingFee`
-7. 生成 `orderNo = ORD-YYYYMMDD-{5碼UUID大寫}`（日期採台北時間）
-8. **Transaction**：INSERT order（含配送快照） → INSERT order_items（快照名稱+價格） → UPDATE stock → DELETE cart_items
-9. 回傳 201 + 訂單詳情（含 `subtotal`、`shipping_fee`、`total_amount`）
+6. 若有 `couponCode`，調用 Coupon 模組計算 `discount`；無效、已失效或未達門檻 → 400 INVALID_COUPON，不建立訂單、不扣庫存、不清空購物車
+7. 調用 Shipping 模組，以折扣後小計（`subtotal - discount`）計算 `shippingFee`，並得 `totalAmount = subtotal - discount + shippingFee`
+8. 生成 `orderNo = ORD-YYYYMMDD-{5碼UUID大寫}`（日期採台北時間）
+9. **Transaction**：INSERT order（含配送與優惠碼快照） → INSERT order_items（快照名稱+價格） → UPDATE stock → DELETE cart_items
+10. 回傳 201 + 訂單詳情（含 `subtotal`、`discount`、`shipping_fee`、`total_amount`、`coupon_code`；未使用優惠碼時 `discount` 為 0、`coupon_code` 為 null）
 
 **錯誤情境**：
 
@@ -275,13 +300,14 @@
 | 400 | VALIDATION_ERROR | Email 格式不正確 |
 | 400 | VALIDATION_ERROR | 配送方式不支援，或偏遠/急件旗標非 boolean |
 | 400 | CART_EMPTY | 購物車為空 |
+| 400 | INVALID_COUPON | 優惠碼無效、已失效、未達使用門檻或格式不正確 |
 | 400 | STOCK_INSUFFICIENT | 庫存不足（訊息中列出所有不足商品名稱） |
 
 ### GET /api/orders — 訂單列表
 
 **行為描述**：回傳當前使用者的所有訂單，依建立時間降序排列。無分頁。
 
-**回應欄位**：id, order_no, subtotal, shipping_fee, shipping_method, is_remote_area, is_express, total_amount, status, created_at
+**回應欄位**：id, order_no, subtotal, discount, coupon_code, shipping_fee, shipping_method, is_remote_area, is_express, total_amount, status, created_at
 
 ### GET /api/orders/:id — 訂單詳情
 
@@ -290,7 +316,7 @@
 **業務邏輯**：
 - 查詢條件含 `user_id`，他人訂單視為 404
 - order_items 中的 product_name / product_price 為下單時快照
-- `subtotal`、`shipping_fee`、配送方式與附加條件均為下單時快照
+- `subtotal`、`discount`、`coupon_code`、`shipping_fee`、配送方式與附加條件均為下單時快照
 
 **錯誤情境**：
 

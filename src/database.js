@@ -107,6 +107,20 @@ function initializeDatabase() {
 
   db.prepare('UPDATE orders SET subtotal = total_amount WHERE subtotal = 0').run();
 
+  // Migration: add coupon snapshot columns (legacy orders keep no coupon and 0 discount)
+  const couponColumns = [
+    ['coupon_code', 'TEXT'],
+    ['discount', 'INTEGER NOT NULL DEFAULT 0']
+  ];
+  const orderColumnsAfterShipping = new Set(
+    db.prepare('PRAGMA table_info(orders)').all().map(column => column.name)
+  );
+  for (const [column, definition] of couponColumns) {
+    if (!orderColumnsAfterShipping.has(column)) {
+      db.exec(`ALTER TABLE orders ADD COLUMN ${column} ${definition}`);
+    }
+  }
+
   // Seed data
   seedAdminUser();
   seedProducts();

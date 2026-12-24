@@ -37,7 +37,8 @@ function assertValidInput({ subtotal, method, isRemoteArea, isExpress }) {
 }
 
 function qualifiesForFreeShipping(subtotal) {
-  return subtotal > SHIPPING_RATES.FREE_SHIPPING_THRESHOLD;
+  // "滿 1,500 元" includes exactly 1,500
+  return subtotal >= SHIPPING_RATES.FREE_SHIPPING_THRESHOLD;
 }
 
 function calculateSurcharges(options) {
