@@ -36,5 +36,21 @@
         </div>
       </div>
     </a>
+
+    <div v-if="totalPages > 1" class="flex items-center justify-center gap-4 pt-2">
+      <button
+        type="button"
+        class="px-4 py-2 rounded-full text-sm bg-white shadow-sm text-text-secondary hover:shadow-md transition-shadow disabled:opacity-40 disabled:cursor-not-allowed"
+        :disabled="page <= 1"
+        @click="loadOrders(page - 1)"
+      >上一頁</button>
+      <span class="text-sm text-text-secondary">第 {{ page }} / {{ totalPages }} 頁</span>
+      <button
+        type="button"
+        class="px-4 py-2 rounded-full text-sm bg-white shadow-sm text-text-secondary hover:shadow-md transition-shadow disabled:opacity-40 disabled:cursor-not-allowed"
+        :disabled="page >= totalPages"
+        @click="loadOrders(page + 1)"
+      >下一頁</button>
+    </div>
   </div>
 </div>

@@ -5,6 +5,8 @@
 ## [Unreleased]
 
 ### Added
+- 我的訂單篩選與分頁（Issue #4）：`GET /api/orders` 支援 `status`、`page`、`limit`（預設 10、最大 50），回應新增 `pagination`；非法參數回 400。「我的訂單」頁改為分頁載入並提供上一頁 / 下一頁
+- `tests/ordersList.test.js`：訂單列表篩選、分頁與參數驗證的 Unit/API Test
 - 結帳優惠碼（Issue #1）：新增 `src/utils/coupon.js`（FLOWER100、SPRING10、已失效的 SUMMER50）；`POST /api/orders` 接受選填 `couponCode`，訂單新增 `coupon_code`、`discount` 欄位，並於訂單建立、詳情與列表回傳；無效優惠碼回 400 `INVALID_COUPON`
 - `tests/coupon.test.js`：Coupon 模組 Unit Test
 
