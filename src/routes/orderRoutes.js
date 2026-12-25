@@ -17,7 +17,11 @@ const {
   StockInsufficientError
 } = require('../services/orderService');
 const { isTradePaid, markOrderPaid } = require('../services/paymentService');
-const { isNonEmptyString } = require('../utils/validators');
+const { isNonEmptyString, parsePositiveInteger } = require('../utils/validators');
+
+const ORDER_STATUSES = ['pending', 'paid', 'failed'];
+const DEFAULT_PAGE_LIMIT = 10;
+const MAX_PAGE_LIMIT = 50;
 
 const router = express.Router();
 
@@ -263,10 +267,29 @@ router.post('/', (req, res) => {
  * @openapi
  * /api/orders:
  *   get:
- *     summary: 自己的訂單列表
+ *     summary: 自己的訂單列表（可依狀態篩選、分頁，由新到舊）
  *     tags: [Orders]
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: status
+ *         schema:
+ *           type: string
+ *           enum: [pending, paid, failed]
+ *       - in: query
+ *         name: page
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           default: 1
+ *       - in: query
+ *         name: limit
+ *         description: 每頁筆數，預設 10，超過 50 以 50 計
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           default: 10
  *     responses:
  *       200:
  *         description: 成功
@@ -308,6 +331,17 @@ router.post('/', (req, res) => {
  *                             type: string
  *                           created_at:
  *                             type: string
+ *                     pagination:
+ *                       type: object
+ *                       properties:
+ *                         page:
+ *                           type: integer
+ *                         limit:
+ *                           type: integer
+ *                         total:
+ *                           type: integer
+ *                         totalPages:
+ *                           type: integer
  *                 error:
  *                   type: string
  *                   nullable: true
@@ -315,10 +349,36 @@ router.post('/', (req, res) => {
  *                   type: string
  */
 router.get('/', (req, res) => {
-  const orders = listOrdersForUser(req.user.userId);
+  const { status } = req.query;
+
+  if (status !== undefined && !ORDER_STATUSES.includes(status)) {
+    return res.status(400).json({
+      data: null,
+      error: 'VALIDATION_ERROR',
+      message: 'status 必須為 pending、paid 或 failed'
+    });
+  }
+
+  const page = req.query.page === undefined ? 1 : parsePositiveInteger(req.query.page);
+  if (page === null || !Number.isSafeInteger(page * MAX_PAGE_LIMIT)) {
+    return res.status(400).json({ data: null, error: 'VALIDATION_ERROR', message: 'page 必須為正整數' });
+  }
+
+  const requestedLimit = req.query.limit === undefined
+    ? DEFAULT_PAGE_LIMIT
+    : parsePositiveInteger(req.query.limit);
+  if (requestedLimit === null) {
+    return res.status(400).json({ data: null, error: 'VALIDATION_ERROR', message: 'limit 必須為正整數' });
+  }
+  const limit = Math.min(requestedLimit, MAX_PAGE_LIMIT);
+
+  const { orders, total } = listOrdersForUser(req.user.userId, { status, page, limit });
 
   res.json({
-    data: { orders: orders.map(serializeOrder) },
+    data: {
+      orders: orders.map(serializeOrder),
+      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) }
+    },
     error: null,
     message: '成功'
   });
